@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IT Help Desk</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf2f8;color:#14263b;font:16px system-ui,sans-serif}
+main{max-width:970px;margin:auto;padding:28px 24px}
+h1{margin:0 0 22px;font-size:34px} h2{margin:0 0 14px;font-size:21px}
+section{background:white;border:1px solid #cdd7e3;border-radius:12px;padding:18px;margin-bottom:16px}
+.fields,.reports{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px}
+label{display:block;font-weight:600} input,select,textarea,button{font:inherit;padding:8px;border:1px solid #8294a9;border-radius:6px}
+input,select,textarea{width:100%;margin:4px 0 10px;background:white}
+button{cursor:pointer;background:#124c81;color:white}
+table{width:100%;border-collapse:collapse;text-align:left} td,th{padding:8px;border-bottom:1px solid #dce4ed}
+.queue{overflow:auto}.queue button{white-space:nowrap}
+output{display:block;margin-top:8px;color:#175339}
+</style>
+<main>
+<h1>IT Help Desk</h1>
+<p>Capstone project by Ndahoma Meshak</p>
+<section class="queue">
+<h2>Ticket queue</h2>
+<table><thead><tr><th>ID</th><th>Issue</th><th>Technician</th><th>Priority</th><th>Status</th><th>Escalations</th></tr></thead><tbody id="queue"></tbody></table>
+</section>
+<section id="editor">
+<h2 id="form-heading">New ticket</h2>
+<form id="ticket-form">
+<label>Issue<input name="title" required maxlength="100"></label>
+<div class="fields">
+<label>Technician<select name="tech"><option>Unassigned</option><option>Service Desk</option><option>Desktop Support</option><option>Network Support</option></select></label>
+<label>Priority<select name="priority"><option>Low</option><option>Medium</option><option>High</option></select></label>
+<label>Status<select name="status"><option>Open</option><option>In Progress</option><option>Resolved</option></select></label>
+</div>
+<label>Notes<textarea name="notes" rows="2"></textarea></label>
+<button type="submit">Save ticket</button> <button type="button" id="new">New ticket</button>
+<output role="status"></output>
+</form>
+<details id="handoff" hidden>
+<summary>Escalation and handoff history</summary>
+<p>Save ticket edits before recording a handoff.</p>
+<form id="escalation-form">
+<label>Send to<select name="recipient" required>
+<option value="">Select a support team</option>
+<option>Service Desk</option><option>Desktop Support</option><option>Network Support</option>
+</select></label>
+<label>Escalation reason<textarea name="reason" rows="2" maxlength="500" required></textarea></label>
+<button>Escalate ticket</button>
+<output role="status"></output>
+</form>
+<h3>Handoff history</h3>
+<ul id="history"></ul>
+</details>
+</section>
+<section>
+<h2>Ticket summary</h2>
+<div class="reports" id="summary"></div>
+</section>
+</main>
+<script>
+const key = 'phase2-helpdesk-tickets-v1';
+const samples = [
+  {id:1,title:'Password reset',tech:'Unassigned',priority:'Low',status:'Open',notes:'User requests a password reset.'},
+  {id:2,title:'Slow computer',tech:'Unassigned',priority:'Low',status:'Open',notes:'User reports slow performance.'},
+  {id:3,title:'Internet connection issue',tech:'Unassigned',priority:'Low',status:'Open',notes:'User reports loss of connectivity.'}
+];
+let tickets = JSON.parse(localStorage.getItem(key)) ?? samples;
+let editing = null;
+const form = document.querySelector('#ticket-form');
+const message = form.querySelector('output');
+const escalationForm = document.querySelector('#escalation-form');
+const handoff = document.querySelector('#handoff');
+const history = document.querySelector('#history');
+const escalationMessage = escalationForm.querySelector('output');
+const ticketId = id => 'HD-' + String(id).padStart(3,'0');
+
+function openEditor(ticket) {
+  editing = ticket?.id ?? null;
+  form.reset();
+  message.textContent = '';
+  document.querySelector('#form-heading').textContent = ticket ? 'Edit ' + ticketId(ticket.id) : 'New ticket';
+  handoff.hidden = !ticket;
+  handoff.open = Boolean(ticket?.escalations?.length);
+  escalationForm.reset();
+  escalationMessage.textContent = '';
+  history.replaceChildren();
+  for (const entry of ticket?.escalations ?? []) {
+    const item = document.createElement('li');
+    item.textContent = entry.from + ' → ' + entry.to + ' | ' +
+      new Date(entry.time).toLocaleString() + ' | ' + entry.reason;
+    history.append(item);
+  }
+  if (!history.childElementCount) history.textContent = 'No escalations recorded.';
+  if (ticket) {
+    for (const field of ['title','tech','priority','status','notes']) {
+      form.elements.namedItem(field).value = ticket[field];
+    }
+    form.elements.namedItem('title').focus();
+  }
+}
+
+function render() {
+  const queue = document.querySelector('#queue');
+  queue.replaceChildren();
+  for (const ticket of tickets) {
+    const row = queue.insertRow();
+    const button = document.createElement('button');
+    button.textContent = ticketId(ticket.id);
+    button.addEventListener('click', () => openEditor(ticket));
+    row.insertCell().append(button);
+    for (const value of [ticket.title,ticket.tech,ticket.priority,ticket.status,ticket.escalations?.length ?? 0]) {
+      row.insertCell().textContent = value;
+    }
+  }
+
+  const summary = document.querySelector('#summary');
+  summary.replaceChildren();
+  for (const [heading, field] of [['By status','status'],['By priority','priority']]) {
+    const group = document.createElement('div');
+    const label = document.createElement('strong');
+    label.textContent = heading;
+    group.append(label);
+    for (const option of form.elements.namedItem(field).options) {
+      const count = tickets.filter(ticket => ticket[field] === option.value).length;
+      const line = document.createElement('div');
+      line.textContent = option.value + ': ' + count;
+      group.append(line);
+    }
+    summary.append(group);
+  }
+  const escalated = tickets.filter(ticket => ticket.escalations?.length).length;
+  const count = document.createElement('strong');
+  count.textContent = 'Escalated tickets: ' + escalated;
+  summary.append(count);
+}
+
+document.querySelector('#new').addEventListener('click', () => openEditor(null));
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(form));
+  values.title = values.title.trim();
+  if (!values.title) {
+    message.textContent = 'Enter an issue title.';
+    return;
+  }
+  const id = editing ?? Math.max(0,...tickets.map(ticket => ticket.id)) + 1;
+  const previous = tickets.find(item => item.id === id);
+  saveTicket({...previous,id,...values}, message, 'Saved ' + ticketId(id) + '.');
+});
+
+escalationForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const ticket = tickets.find(item => item.id === editing);
+  if (!ticket) return;
+  const {recipient, reason} = Object.fromEntries(new FormData(escalationForm));
+  if (ticket.status === 'Resolved' || !reason.trim() || recipient === ticket.tech) {
+    escalationMessage.textContent = 'Use an active ticket, select a different team, and enter a reason.';
+    return;
+  }
+  const entry = {from:ticket.tech,to:recipient,reason:reason.trim(),time:new Date().toISOString()};
+  const escalations = [...(ticket.escalations ?? []),entry];
+  saveTicket({...ticket,tech:recipient,escalations}, escalationMessage, 'Handed off to ' + recipient + '.');
+});
+
+function saveTicket(ticket, feedback, confirmation) {
+  const exists = tickets.some(item => item.id === ticket.id);
+  const next = exists ? tickets.map(item => item.id === ticket.id ? ticket : item) : [...tickets,ticket];
+  try {
+    localStorage.setItem(key, JSON.stringify(next));
+  } catch {
+    feedback.textContent = 'Your browser blocked local storage. Enable it to save tickets.';
+    return;
+  }
+  tickets = next;
+  openEditor(ticket);
+  render();
+  feedback.textContent = confirmation;
+}
+
+render();
+</script>
